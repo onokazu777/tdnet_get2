@@ -42,15 +42,15 @@ st.markdown(
         font-weight: 600;
         color: #fff;
     }
-    .badge-決算短信     { background: #1976d2; }
+    .badge-決算短信 { background: #1976d2; }
     .badge-業績予想・修正 { background: #7b1fa2; }
-    .badge-配当         { background: #2e7d32; }
-    .badge-自己株式     { background: #00838f; }
-    .badge-人事         { background: #ef6c00; }
+    .badge-配当 { background: #2e7d32; }
+    .badge-自己株式 { background: #00838f; }
+    .badge-人事 { background: #ef6c00; }
     .badge-M\\&A・組織再編 { background: #c62828; }
-    .badge-新株・資金調達  { background: #6a1b9a; }
-    .badge-訂正         { background: #f9a825; color: #333; }
-    .badge-その他       { background: #757575; }
+    .badge-新株・資金調達 { background: #6a1b9a; }
+    .badge-訂正 { background: #f9a825; color: #333; }
+    .badge-その他 { background: #757575; }
     /* XBRL バッジ */
     .xbrl-badge {
         display: inline-block;
@@ -101,7 +101,7 @@ with st.sidebar:
     # --- 検索モード ---
     search_mode = st.radio(
         "検索方法",
-        ["最新一覧", "証券コード", "日付指定", "証券コード＋日付"],
+        ["日付指定", "最新一覧", "証券コード", "証券コード＋日付"],
         horizontal=True,
     )
 
@@ -121,7 +121,7 @@ with st.sidebar:
         with col1:
             start_date = st.date_input(
                 "開始日",
-                value=date.today() - timedelta(days=7),
+                value=date.today(),
             )
         with col2:
             end_date = st.date_input("終了日", value=date.today())
@@ -139,8 +139,10 @@ with st.sidebar:
 
     st.divider()
 
-    # --- 取得件数 ---
-    limit = st.slider("取得件数", min_value=10, max_value=300, value=100, step=10)
+    # --- 取得件数（最新一覧・証券コードのみ） ---
+    limit = 300
+    if search_mode in ("最新一覧", "証券コード", "証券コード＋日付"):
+        limit = st.slider("取得件数", min_value=10, max_value=300, value=300, step=10)
 
     # --- 検索ボタン ---
     search_clicked = st.button("🔎 検索", use_container_width=True, type="primary")
@@ -163,7 +165,7 @@ def _load_data(
     elif mode == "証券コード":
         return api_client.fetch_by_code(code, limit=lim)
     elif mode == "日付指定":
-        if s_date and e_date and s_date != e_date:
+        if s_date and e_date:
             return api_client.fetch_by_date_range(s_date, e_date, limit=lim)
         elif s_date:
             return api_client.fetch_by_date(s_date, limit=lim)
@@ -236,12 +238,12 @@ def _make_badge(category: str) -> str:
 
 def _make_xbrl_badge(url_xbrl) -> str:
     if url_xbrl:
-        return f'<a href="{url_xbrl}" target="_blank"><span class="xbrl-badge">XBRL</span></a>'
+        return '<span class="xbrl-badge">XBRL</span>'
     return ""
 
 
 def _make_doc_link(url: str, title: str) -> str:
-    return f'<a class="doc-link" href="{url}" target="_blank">{title}</a>'
+    return f'<a href="{url}" target="_blank" class="doc-link">{title}</a>'
 
 
 # DataFrame 構築

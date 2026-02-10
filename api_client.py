@@ -2,14 +2,21 @@
 TDnet WEB-API 通信クライアント
 やのしん提供の非公式APIを利用して適時開示情報を取得する。
 https://webapi.yanoshin.jp/edinet/
+
+※ APIは1リクエストあたり最大300件の制限あり。
+   日付範囲指定時は1日ずつ取得して結合することで全件取得する。
 """
 
 import requests
+import time
 from typing import Optional
-from datetime import date
+from datetime import date, timedelta
 
 
 BASE_URL = "https://webapi.yanoshin.jp/webapi/tdnet/list/"
+
+# API上限
+API_MAX_LIMIT = 300
 
 
 def _build_url(
@@ -45,12 +52,20 @@ def _extract_items(data: dict) -> list[dict]:
     return items
 
 
+def _iter_dates(start: date, end: date):
+    """日付範囲をイテレートする（両端含む）。"""
+    cur = start
+    while cur <= end:
+        yield cur
+        cur += timedelta(days=1)
+
+
 # ── 公開API ──────────────────────────────────────────
 
 
 def fetch_recent(limit: int = 300, has_xbrl: bool = False) -> list[dict]:
     """最新の適時開示情報を取得する。"""
-    url = _build_url("recent", limit=limit, has_xbrl=has_xbrl)
+    url = _build_url("recent", limit=min(limit, API_MAX_LIMIT), has_xbrl=has_xbrl)
     return _extract_items(_fetch(url))
 
 
@@ -60,11 +75,10 @@ def fetch_by_code(
     has_xbrl: bool = False,
 ) -> list[dict]:
     """証券コードで絞り込んで取得する。複数コードはハイフン区切り。"""
-    # 入力サニタイズ: 空白除去
     code = code.strip()
     if not code:
         return []
-    url = _build_url(code, limit=limit, has_xbrl=has_xbrl)
+    url = _build_url(code, limit=min(limit, API_MAX_LIMIT), has_xbrl=has_xbrl)
     return _extract_items(_fetch(url))
 
 
@@ -75,7 +89,7 @@ def fetch_by_date(
 ) -> list[dict]:
     """指定日の適時開示情報を取得する。"""
     condition = target_date.strftime("%Y%m%d")
-    url = _build_url(condition, limit=limit, has_xbrl=has_xbrl)
+    url = _build_url(condition, limit=min(limit, API_MAX_LIMIT), has_xbrl=has_xbrl)
     return _extract_items(_fetch(url))
 
 
@@ -85,10 +99,24 @@ def fetch_by_date_range(
     limit: int = 300,
     has_xbrl: bool = False,
 ) -> list[dict]:
-    """日付範囲で適時開示情報を取得する。"""
-    condition = f"{start_date.strftime('%Y%m%d')}-{end_date.strftime('%Y%m%d')}"
-    url = _build_url(condition, limit=limit, has_xbrl=has_xbrl)
-    return _extract_items(_fetch(url))
+    """
+    日付範囲で適時開示情報を取得する。
+    APIの300件上限を回避するため、1日ずつ取得して結合する。
+    """
+    if start_date == end_date:
+        return fetch_by_date(start_date, limit=limit, has_xbrl=has_xbrl)
+
+    all_items = []
+    for d in _iter_dates(start_date, end_date):
+        items = fetch_by_date(d, limit=API_MAX_LIMIT, has_xbrl=has_xbrl)
+        all_items.extend(items)
+        # API負荷軽減
+        if d != end_date:
+            time.sleep(0.3)
+
+    # 新しい順にソート
+    all_items.sort(key=lambda x: x.get("pubdate", ""), reverse=True)
+    return all_items
 
 
 def fetch_by_code_and_date_range(
@@ -110,7 +138,6 @@ def fetch_by_code_and_date_range(
             pub = item.get("pubdate", "")
             if not pub:
                 continue
-            # "2026-02-09 18:40:00" → date部分を抽出
             pub_date_str = pub.split(" ")[0]
             try:
                 pub_date = date.fromisoformat(pub_date_str)
